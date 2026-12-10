@@ -7,7 +7,7 @@
 
 \section{Introduction}
 
-Practical quantum programs rarely execute in the exact gate sequence written by an algorithm designer. Before a circuit runs on hardware, a compiler must decompose high-level operations into a native gate set and simplify redundant structure~\cite{zilk}. The controlled-NOT (CX) gate is common in theoretical circuit designs, and the native entangling gate depends on the processor~\cite{ashhab}. On the superconducting processors measured by Quiroz et al., two-qubit gates took longer and had higher error rates than single-qubit gates~\cite{quiroz-hardware}. Counting CX gates in a common gate set lets us compare two-qubit gate costs across rewrites~\cite{tket}.
+Practical quantum programs rarely execute in the exact gate sequence written by an algorithm designer. Before a circuit runs on hardware, a compiler must decompose high-level operations into a native gate set and simplify redundant structure~\cite{zilk}. The controlled-NOT (CX) gate is common in theoretical circuit designs, and the native entangling gate depends on the processor~\cite{ashhab}. On Google's Sycamore processor, for example, two-qubit gates had more than twice the error rate of single-qubit gates~\cite{arute}. Counting CX gates in a common gate set lets us compare two-qubit gate costs across rewrites~\cite{tket}.
 
 Industrial toolkits such as IBM's Qiskit apply multi-stage transpilation pipelines to reduce this overhead, culminating in aggressive optimization passes that cancel adjacent inverses, commute operations across wires, and resynthesize small subcircuits~\cite{qiskit-code}. Even so, rule-based compilers rely on local peephole transformations and greedy heuristics that can overlook non-local algebraic simplifications~\cite{quartz}. Because quantum circuits admit many functionally identical realizations, a second compilation pass using a different optimization strategy can often extract further reductions from an already compiled circuit~\cite{quspect}.
 
@@ -22,10 +22,9 @@ The study will compare savings against conventional optimizers given the same ci
 
 Evaluating LLM-based optimization requires a stronger baseline than Qiskit optimizations alone. Cross-compiler studies show that conventional secondary passes often recover additional CX savings~\cite{quspect}. For instance, tket (a general-purpose quantum compiler)
 simplifies small groups of gates~\cite{tket}, while superoptimizers like QUESO (an optimizer that searches through gate-replacement
-rules) explores alternative non-local rewrites~\cite{queso}. Superoptimization can approach optimality on small blocks, yet its search space grows rapidly with circuit depth~\cite{amy-mitm}, creating a sharp trade-off between search time and gate reduction~\cite{quspect}. Their results provide the reference that an
+rules) explore alternative non-local rewrites~\cite{queso}. ZX-calculus tools such as PyZX (which redraw a circuit as a graph, simplify the graph, and extract a new circuit) reach non-local simplifications by a different route, although extraction can also increase the gate count~\cite{duncan-zx}. Superoptimization can approach optimality on small blocks, yet its search space grows rapidly with circuit depth~\cite{amy-mitm}, creating a trade-off between search time and gate reduction~\cite{guoq-paper}. Their results provide the reference that an
 LLM must improve upon.
 
-\newpage
 Qubrio compared LLMs with simulated annealing (a conventional search method) for qubit placement and routing. With the same number of simulator evaluations, the LLMs found schedules that ran faster in simulation~\cite{qubrio}. That comparison leaves open whether LLMs can find shorter gate sequences that conventional optimizers miss. Gu et al. showed that Anthropic's Claude can design compact circuits from task descriptions by choosing favorable algorithms and qubit layouts~\cite{gu}, while StabilizerBench (a benchmark for quantum error-correction circuits) tests
 whether models can simplify an existing circuit while preserving a required state prepared from
 zero~\cite{stabilizerbench}. Neither setting answers whether LLMs are useful inside a general-purpose compiler. Synthesizing from scratch changes the algorithm rather than optimizing a fixed low-level subroutine, and StabilizerBench restricts evaluation to Clifford gates on a single basis input~\cite{stabilizerbench}. Real subroutines—such as arithmetic adders~\cite{draper} or Trotterized Hamiltonian blocks~\cite{childs-trotter}—contain non-Clifford rotations and act on arbitrary superpositions. An incorrect basis state or relative phase (the phase difference between components of a superposition) can change the surrounding computation~\cite{burgholzer-wille}. A global phase (one phase shared by all components) can affect the result if another qubit controls whether the subroutine runs~\cite{araujo}.
@@ -35,9 +34,9 @@ zero~\cite{stabilizerbench}. Neither setting answers whether LLMs are useful ins
 
 \subsection{Benchmark Families}
 
-The main set will contain 100 circuits, mostly with 6--24 active qubits and selected cases with
-32--40 and 64--1,025 active qubits. We will fix the instances and
-their parameters before evaluation. Possible tasks include:
+The main set will contain 100 circuits: 80 with 6--24 active qubits and 20 with 32--40. Ten
+circuits with 64--1,025 active qubits will form a separate scale experiment. We will fix the
+instances and their parameters before evaluation. Possible tasks include:
 
 \par\smallskip
 \begingroup\small
@@ -57,11 +56,11 @@ their parameters before evaluation. Possible tasks include:
   Hamiltonian simulation &
     First-order Trotter steps (applying interactions in sequence to approximate a system's
     evolution) for qubits coupled along a chain~\cite{childs-trotter}. Use $ZZ$ couplings with $X$ fields and $XX+YY+ZZ$
-    couplings with $Z$ fields, at several evolution times. \\
+    couplings with $Z$ fields, at several evolution times and with one to four repeated steps. \\
   \addlinespace[2pt]
   Variational circuits &
     Qiskit's RealAmplitudes templates (layers of adjustable rotations and CX gates), varying chain
-    or ring connections, layer count, and rotation angles~\cite{qiskit-code}. \\
+    or ring connections, layer count (one to four), and rotation angles~\cite{qiskit-code}. \\
   \bottomrule
 \end{tabularx}
 \par\endgroup\smallskip
@@ -71,36 +70,60 @@ neighbours and fields act on individual qubits. Development cases from all three
 used to finalize the prompt, gate format, and conversions between tools. The arithmetic
 constructions follow established designs.
 
+These constructions are widely published, so a model may recall a better published design
+instead of optimizing the circuit in front of it. Twenty of the 80 smaller circuits will therefore
+be circuits the models cannot have seen: random circuits built from each family's gates, such as
+random networks of Toffoli and CX gates, and perturbed copies of named circuits with relabelled
+wires, reordered layers, or inserted gates. Each perturbed copy will be paired with its source
+circuit. For each arithmetic circuit, we will also record the best published construction we can
+find, such as the improved adders of Cuccaro et al.~\cite{cuccaro}, so that we can tell when a
+model reproduces one.
+
 \Needspace{8\baselineskip}
 \subsection{Experimental Protocol}
 
-A model may find a simplification that a conventional compiler would also find. To test whether the model can reduce the circuit further, we will give each method two versions of the same circuit. Qiskit level 0 will translate the original into one-qubit gates and CX gates~\cite{qiskit-code}. Qiskit level 3 will optimize a copy~\cite{zilk}. Before each trial, we will verify that both versions preserve the original operation.
+A model may find a simplification that a conventional compiler would also find, so the conventional baseline must be strong. Every method will start from the circuit as built, with each Toffoli gate (a NOT gate with two controls) kept whole. Lowering Toffolis into one-qubit and CX gates before optimizing hides structure. When an adder computes a carry and later erases it, an optimizer that still sees the two Toffolis can cancel them, and pairs that remain can use cheaper relative-phase Toffolis, whose extra phases cancel within the pair~\cite{maslov-rtof,gidney}. We will run three conventional pipelines on each circuit, each followed by one tket pass with wire relabelling disabled~\cite{tket-peephole}: Qiskit level 3~\cite{zilk}; Qiskit level 3 with Toffolis kept until after optimization and the remaining pairs lowered as relative-phase Toffolis; and PyZX simplification with circuit extraction~\cite{duncan-zx}. QUESO~\cite{queso} will then search from the best of these results for 10 seconds, 180 seconds, and 30 minutes, so that we can report savings against search time. We will check every candidate QUESO produces within each limit, even if the check finishes later. The lowest CX count we verify sets the conventional baseline for that circuit.
 
-For each version, we will run tket once and disable wire relabelling~\cite{tket-peephole}. QUESO will search for equivalent gate sequences~\cite{queso} for up to 180 seconds. We will check every candidate it produces within that limit, even if the check finishes later. The lowest CX count we verify across the two optimizers will set the conventional baseline for that circuit.
+Each model will work from two starting points. Before optimization, it receives the circuit as built, in a gate format that includes Toffoli gates. As a true second pass, it receives the best conventional output, after the 30-minute QUESO search. To test whether the two approaches are complementary, QUESO will search for another 180 seconds from each verified model output. It will also search for the same time from the best conventional output, so that extra search time alone cannot explain a further saving.
 
-We will give GPT-6.1-Sol, Claude Opus 5.5, and Gemini 4 Neon the gate sequence, qubit count, and starting CX count. Each model will start a fresh session without tools. We will withhold the circuit name and compilation stage. For the main set, each model will return a complete circuit. For larger circuits, each method may replace up to eight nonoverlapping sections. After the first submission, we will report any formatting errors, whether the circuit passed verification, and its CX count if it passed. The model may then revise its answer once. We will run each model twice independently at each starting point and use a fixed random seed to shuffle the trial order.
+We will give GPT-6.1-Sol, Claude Opus 5.5, and Gemini 4 Neon the gate sequence, qubit count, and starting CX count. Each model will start a fresh session without tools. We will withhold the circuit name and compilation stage. Each model will return a complete circuit. After the first submission, we will report any formatting errors, whether the circuit passed verification, and its CX count if it passed. The model may then revise its answer once. Because no conventional method receives this feedback, we will record results before and after the revision separately. We will run each model twice at each starting point on the main set, and five times on a fixed subset of 30 circuits spread across families and sizes. We will fix and report each model's exact version, reasoning effort, temperature (or that the provider does not allow it to be set), output token limit, and the dates of all calls. A fixed random seed will shuffle the trial order, so that changes in each provider's service during the run, such as load, rate limits, or silent model updates, spread evenly across families and starting points.
+
+The scale experiment is short and secondary. Its gate lists can exceed 100,000 prompt tokens, and a check of a fully rebuilt circuit at this size may not finish. All methods will therefore start from the Qiskit level-3 circuit, and each may replace at most eight non-overlapping sections of at most 24 active qubits, which we check one at a time. Each model chooses its own sections from the full gate list. tket and QUESO will work on sections of the same size, and we will keep their eight largest verified savings. If a prompt exceeds a model's context window, we will record the case and leave it out of the totals.
 
 \Needspace{6\baselineskip}
 \subsection{Verification and Analysis}
 
-We will count a rewrite only if we can verify that it preserves the operation on every input. Removing a phase gate, for example, can leave the output on an all-zero input unchanged yet alter the result on a superposition~\cite{burgholzer-wille}. For circuits of up to eight qubits, we will compare the full matrices of the original circuit and the rewrite to a tolerance of $10^{-8}$. We will allow a global phase difference and record it because it can affect the result when another qubit controls the operation~\cite{araujo}.
+We will count a rewrite only if we can verify that it preserves the operation on every input. Removing a phase gate, for example, can leave the output on an all-zero input unchanged yet alter the result on a superposition~\cite{burgholzer-wille}. Because we check every input, a rewrite cannot assume that an ancilla starts at $\lvert 0\rangle$. This rules out a real source of savings in adders~\cite{gidney}, but every accepted rewrite stays correct wherever the subroutine is used, including when its ancillas hold unknown values. For circuits of up to eight qubits, we will compare the full matrices of the original circuit and the rewrite to a tolerance of $10^{-8}$. We will allow a global phase difference and record it because it can affect the result when another qubit controls the operation~\cite{araujo}.
 
-We will use QCEC to check larger circuits~\cite{qcec-doc}. When a method changes only a few sections, we can instead check each replacement, confirm that the other gates match, and bound the combined error by the same tolerance~\cite{nielsen-chuang}. We will test the checker with deliberately incorrect rewrites and with circuits for which prior work establishes the minimum CX count~\cite{shende}. We will count gates in the same gate set for every method, including any gates a rewrite needs to restore the original qubit order. If we cannot verify an improvement, we will keep the starting circuit.
+We will use QCEC to check larger circuits~\cite{qcec-doc}, allowing ten minutes per check. A check that does not finish counts as unverified, and we will report how often this happens. When a method changes only a few sections, we can instead check each replacement, confirm that the other gates match, and bound the combined error by the same tolerance~\cite{nielsen-chuang}. We will test the checker with deliberately incorrect rewrites and with circuits for which prior work establishes the minimum CX count~\cite{shende}. We will count gates in the same gate set for every method, including any gates a rewrite needs to restore the original qubit order. If we cannot verify an improvement, we will keep the starting circuit. The study works at the logical level: we use no coupling map, so routing a circuit onto a particular device is out of scope.
 
-For each model and each independent run, we will report the fraction of level-3 circuits on which the model beats the best conventional CX count. We will count equal results as ties and report the total and median differences in CX count. To see where the gains recur, we will compare the two runs on the same circuits and examine the results by starting point and circuit family. We will report verification failures, CX depth (the number of successive CX layers), and elapsed time separately.
+For each model, we will make three comparisons. Starting before optimization, we compare the model's verified result with the conventional baseline. As a second pass, we compare the model's result with the best conventional output it started from, and QUESO's extra search on the model's output with the same search on that best output. Across starting points, we compare the model's two results on the same circuit. Each comparison reports wins, ties, and losses, and the total and median differences in CX count, before and after the revision. We will report each run separately and as the best of $k$ runs (up to two on the main set and five on the subset), since a user would keep the best verified answer. Alongside CX count, we will report total gate count and CX depth (the number of successive CX layers), so that a rewrite that saves CX gates by adding many one-qubit gates or layers is visible. We will break results down by circuit family and by named and unseen circuits, and report verification failures and elapsed time separately.
 
 \Needspace{8\baselineskip}
 \section{Preliminary Findings and Expected Results}
 
-In a 12-circuit pilot, Qiskit level 3 used 159 CX gates. tket reduced the total to 153, taking a
-median 0.086 seconds per circuit including verification. GPT-5.6-Sol reached 118 on the same inputs,
-taking a median 45.6 seconds, with all three improvements on Cuccaro adders. A local Qwen3-Coder
-model found no additional savings. Each total keeps the starting circuit when no better output
-verifies. These results motivate testing frontier models, broader constructions, and a longer
-conventional search.
+In a 12-circuit pilot, the circuits after Qiskit level 3 used 159 CX gates in total. tket reduced
+the total to 153 and GPT-5.6-Sol to 118, with all of GPT's savings on three Cuccaro adders. A
+local Qwen3-Coder model found no additional savings. Each total keeps the starting circuit when no
+better output verifies. In the pilot, however, every Toffoli had been lowered into one-qubit and CX
+gates before any optimizer ran. GPT's rewrites of the three adders used one, one, and three
+Toffolis, where Qiskit's construction uses two, four, and six. These counts match the improved
+designs published by Cuccaro et al.~\cite{cuccaro}. When we reran the conventional tools with
+Toffolis kept until after optimization and the remaining pairs lowered as relative-phase Toffolis,
+their total fell to 108 CX, below GPT's 118 (or 112 when GPT started from the unoptimized
+circuits). This baseline beat GPT on two of the four adders, tied on one, and lost by a single CX
+on the last. The pilot therefore shows no LLM advantage over a baseline that sees Toffoli
+structure, and it shows how easily an early lowering step can create one. This result motivated
+the stronger baseline and the unseen circuits.
 
-I expect QUESO to recover many reductions left by Qiskit. LLMs may retain an advantage where
-coordinated changes across repeated operations help. The study will establish where those gains recur and how often conventional search finds the same or greater savings.
+I expect the stronger baseline to match most model savings on named constructions, and QUESO's
+longer searches to recover further reductions. If LLMs keep an advantage, I expect it where the
+same block repeats, as in multi-step Trotter circuits, RealAmplitudes circuits with several
+layers, and ripple-carry chains, because one coordinated change can then be applied to every copy.
+This predicts a higher win rate on circuits built from two or more copies of a block than on
+single-block circuits of similar size, and similar win rates on unseen and named circuits. A win
+rate on repeated-block circuits no higher than on single-block ones, or wins that disappear on
+unseen circuits, would count against it.
 
 The thesis will deliver the benchmark circuits, tested verifier, model and compiler interfaces,
 complete trial logs, and a report explaining when LLMs add value to circuit optimization.
@@ -118,26 +141,28 @@ complete trial logs, and a report explaining when LLMs add value to circuit opti
   \textbf{Period (2027)} & \textbf{Milestone} \\
   \midrule
   January 6--19 &
-    Finalize circuit families, development cases, gate format, and verifier tests. \\
+    Finalize circuit families, unseen circuits, development cases, gate format, and verifier
+    tests. \\
   \addlinespace[2pt]
   January 20--February 2 &
-    Complete compiler and model interfaces, check access and timing, and record the evaluation
-    protocol. \\
+    Complete compiler and model interfaces, check access, rate limits, and timing, and record the
+    evaluation protocol. \\
   \addlinespace[2pt]
-  February 3--16 &
-    Run conventional comparisons and the LLM trials. \\
+  February 3--March 2 &
+    Run the conventional pipelines, including the 30-minute QUESO searches, then the LLM trials
+    and the scale experiment. Draft the background and method chapters. \\
   \addlinespace[2pt]
-  February 17--March 2 &
+  March 3--9 &
     Retry the trials as needed, reproducing result tables from verified outputs. \\
   \addlinespace[2pt]
-  March 3--16 &
+  March 10--20 &
     Analyse gate counts, depth, time, and starting-point effects by circuit family. Inspect
     representative rewrites. \\
   \addlinespace[2pt]
-  March 17--30 &
+  March 21--April 1 &
     Write the thesis draft, prepare figures, and assemble the code and data package. \\
   \addlinespace[2pt]
-  March 31--April 13 &
+  April 2--13 &
     Send the draft to supervisors by April 2. Revise the report and prepare the presentation. \\
   \addlinespace[2pt]
   April 14--16 &
@@ -145,6 +170,10 @@ complete trial logs, and a report explaining when LLMs add value to circuit opti
   \bottomrule
 \end{tabularx}
 \par\smallskip
+
+Based on the token use measured in the pilot, the LLM trials need about 1,200 calls and 35 million
+tokens per model. At current list prices, this comes to roughly US\$650--850 in API fees for all
+three models, including a 25\% margin for development cases and reruns.
 
 \thesisreferences
 \end{document}

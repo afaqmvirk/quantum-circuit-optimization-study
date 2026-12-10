@@ -12,3 +12,8 @@ level-3 optimization.
 cases.json contains the circuits. manifest.json records the prompt, model
 settings, and software versions. The model folders contain individual attempts.
 audit.json records the verification replay and paired comparisons.
+
+toffoli-check/ reruns the conventional baseline with Toffolis kept until after
+optimization and adds PyZX. With that stronger baseline, the conventional total
+falls to 108 CX, below GPT's 118. GPT's adder rewrites match the Toffoli counts of
+the improved designs published by Cuccaro et al.
