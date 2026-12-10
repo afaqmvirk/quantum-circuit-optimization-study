@@ -10,8 +10,8 @@
 
 Compiling quantum circuits for superconducting hardware benefits from reducing operations that are slow
 and prone to noise. Controlled-NOT (CX) gates—which flip a target qubit conditioned on a control
-qubit—can be costly to implement, since two-qubit gates on superconducting processors typically have
-higher error rates and longer execution times than single-qubit operations~\cite{quiroz-hardware}.
+qubit—can be costly to implement: on Google's Sycamore processor, for example, two-qubit gates had more
+than twice the error rate of single-qubit gates~\cite{arute}.
 Counting CX gates within a standardized gate set therefore provides a
 consistent, hardware-relevant measure of circuit cost~\cite{tket}. While general-purpose compilers like
 Qiskit reduce these costs during standard compilation, they do not guarantee an optimal circuit. This
@@ -132,23 +132,36 @@ Drawing on these lessons—strict unitary equivalence, failure-inclusive account
 conventional baselines—we propose a direct test of a central question: can LLMs improve already
 optimized quantum circuits?
 
-We will evaluate each method on two versions of every circuit: one translated into a common gate set,
-and one further optimized by Qiskit level 3. On the level-3 circuits, the better verified result between
-tket (a conventional compiler) and QUESO will establish the baseline a model must beat. We will run tket
-once and allocate QUESO 180 seconds of search per circuit, while permitting each LLM to submit an
-initial rewrite and one revision based on verification feedback. Elapsed runtime will be recorded
-separately. These boundaries define the scope of our comparison: a win reflects what a language model
-can uncover beyond these two conventional tools at these specific settings.
+Our pilot showed why the baseline must be strong. When every Toffoli gate was lowered into
+one-qubit and CX gates before optimization, a frontier model appeared to beat tket by 35 CX gates
+on three adders. It had reproduced the improved adders of Cuccaro et al.~\cite{cuccaro}. A
+conventional pipeline that kept Toffolis until after optimization and lowered the remaining
+compute/uncompute pairs as relative-phase Toffolis~\cite{maslov-rtof} matched or beat the model on
+all but one of those adders. Every method will therefore start from the circuit as built, with
+Toffolis intact. The conventional baseline will be the best verified result of three pipelines,
+each finished by tket: Qiskit level 3, a Toffoli-aware variant of it, and ZX-calculus
+simplification with PyZX~\cite{duncan-zx}. QUESO~\cite{queso} will then search from the best of
+these for 10 seconds, 180 seconds, and 30 minutes, so that savings can be read against search time.
 
-We will report both win frequency and CX gate savings. Comparing final counts across both starting
-points is essential, since the starting versions can differ in how many gates they leave available to
-remove. We will also test whether wins recur across independent runs. Our benchmark suite will span
-arithmetic, simulation, and variational circuits (circuits with adjustable, parameterized gates). If a
-model repeatedly wins across different bit-widths of a single adder, that rewrite warrants closer study;
-if the same advantage carries over to a different adder architecture, we have stronger grounds to
-attribute it to arithmetic structure. Conversely, if a model routinely improves on Qiskit only to tie
-the conventional second pass, then compilers can already capture those savings without incurring the
-cost of an LLM call.
+Each model will start from two points: the circuit as built, and the best conventional output as a
+true second pass. To test whether the two approaches are complementary, QUESO will search again
+from each verified model output, and for the same time from the best conventional output. Each
+model may revise its answer once after verification feedback; because no conventional method
+receives this feedback, we will report results before and after the revision separately. Since
+the arithmetic constructions are widely published, a quarter of the smaller circuits will be
+random or perturbed circuits the models cannot have seen, which separates optimizing a circuit
+from recalling a better published design.
+
+We will report wins, ties, and losses against the baseline, total and median CX savings, total gate
+count, and CX depth, for each run and as the best of several runs. Comparing both starting points
+on the same circuits shows whether a model adds value before or after conventional optimization.
+Our benchmark suite will span arithmetic, simulation, and variational circuits (circuits with
+adjustable, parameterized gates). If a model repeatedly wins across different bit-widths of a
+single adder, that rewrite warrants closer study; if the same advantage carries over to a
+different adder architecture and to unseen circuits, we have stronger grounds to attribute it to
+arithmetic structure rather than recall. Conversely, if a model's savings vanish against the
+Toffoli-aware baseline or QUESO's longer searches, compilers can already capture those savings
+without incurring the cost of an LLM call.
 
 \Needspace{5\baselineskip}
 \section{5. Strengthening the Evaluation and Future Directions}

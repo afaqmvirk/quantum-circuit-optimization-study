@@ -103,18 +103,41 @@ For each model, we will make three comparisons. Starting before optimization, we
 \section{Preliminary Findings and Expected Results}
 
 In a 12-circuit pilot, the circuits after Qiskit level 3 used 159 CX gates in total. tket reduced
-the total to 153 and GPT-5.6-Sol to 118, with all of GPT's savings on three Cuccaro adders. A
-local Qwen3-Coder model found no additional savings. Each total keeps the starting circuit when no
-better output verifies. In the pilot, however, every Toffoli had been lowered into one-qubit and CX
-gates before any optimizer ran. GPT's rewrites of the three adders used one, one, and three
-Toffolis, where Qiskit's construction uses two, four, and six. These counts match the improved
-designs published by Cuccaro et al.~\cite{cuccaro}. When we reran the conventional tools with
-Toffolis kept until after optimization and the remaining pairs lowered as relative-phase Toffolis,
-their total fell to 108 CX, below GPT's 118 (or 112 when GPT started from the unoptimized
-circuits). This baseline beat GPT on two of the four adders, tied on one, and lost by a single CX
-on the last. The pilot therefore shows no LLM advantage over a baseline that sees Toffoli
-structure, and it shows how easily an early lowering step can create one. This result motivated
-the stronger baseline and the unseen circuits.
+the total to 153 and GPT-5.6-Sol to 118. A local Qwen3-Coder model found no additional savings.
+Each total keeps the starting circuit when no better output verifies. All of GPT's savings came
+from the three Cuccaro adders; it saved nothing on the Vedral--Barenco--Ekert adder or the other
+eight circuits. In the pilot, however, every Toffoli had been lowered into
+one-qubit and CX gates before any optimizer ran. When GPT started from the unoptimized circuits,
+its rewrites of the three Cuccaro adders used one, one, and three Toffolis, where Qiskit's
+construction uses two, four, and six, matching the improved designs of Cuccaro
+et al.~\cite{cuccaro}. We therefore reran the conventional tools with Toffolis kept until after
+optimization and the remaining pairs lowered as relative-phase Toffolis (table below). Their total fell to 108 CX, below GPT's 118 (or 112 when GPT started from
+the unoptimized circuits). Against GPT's level-3 results, this baseline won on two adders, tied on
+one, and lost by a single CX on the last. The pilot therefore shows no LLM advantage over a
+baseline that sees Toffoli structure, and it shows how easily an early lowering step can create
+one. This result motivated the stronger baseline and the unseen circuits.
+
+\par\smallskip
+\begingroup\small
+\noindent
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X rrrrr@{}}
+  \toprule
+  \textbf{Circuit} & \textbf{Qiskit L3} & \textbf{tket} & \textbf{Toffoli-aware} &
+    \textbf{GPT from L3} & \textbf{GPT from L0} \\
+  \midrule
+  Cuccaro 1-bit, full       & 17 & 16 & 11 & 11 & 10 \\
+  Cuccaro 2-bit, mod 4      & 32 & 30 & 12 & 11 & 12 \\
+  Cuccaro 3-bit, mod 8      & 48 & 45 & 27 & 34 & 28 \\
+  Vedral--Barenco--Ekert 2-bit, half & 21 & 21 & 17 & 21 & 21 \\
+  Other eight circuits      & 41 & 41 & 41 & 41 & 41 \\
+  \midrule
+  Total                     & 159 & 153 & 108 & 118 & 112 \\
+  \bottomrule
+\end{tabularx}
+\par\smallskip
+\noindent Verified CX counts in the pilot. Toffoli-aware: Toffolis kept through Qiskit level 3, remaining
+pairs lowered as relative-phase Toffolis, then tket.
+\endgroup
 
 I expect the stronger baseline to match most model savings on named constructions, and QUESO's
 longer searches to recover further reductions. If LLMs keep an advantage, I expect it where the
@@ -128,13 +151,14 @@ unseen circuits, would count against it.
 The thesis will deliver the benchmark circuits, tested verifier, model and compiler interfaces,
 complete trial logs, and a report explaining when LLMs add value to circuit optimization.
 
-\Needspace{19\baselineskip}
+\Needspace{15\baselineskip}
 \section{Second-Term Schedule}
 
 \par\smallskip
 \noindent
+\begingroup\small
 \begin{tabularx}{\textwidth}{@{}
-  >{\raggedright\arraybackslash}p{0.32\textwidth}
+  >{\raggedright\arraybackslash}p{0.25\textwidth}
   >{\raggedright\arraybackslash}X
   @{}}
   \toprule
@@ -143,37 +167,37 @@ complete trial logs, and a report explaining when LLMs add value to circuit opti
   January 6--19 &
     Finalize circuit families, unseen circuits, development cases, gate format, and verifier
     tests. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   January 20--February 2 &
     Complete compiler and model interfaces, check access, rate limits, and timing, and record the
     evaluation protocol. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   February 3--March 2 &
     Run the conventional pipelines, including the 30-minute QUESO searches, then the LLM trials
     and the scale experiment. Draft the background and method chapters. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   March 3--9 &
     Retry the trials as needed, reproducing result tables from verified outputs. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   March 10--20 &
     Analyse gate counts, depth, time, and starting-point effects by circuit family. Inspect
     representative rewrites. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   March 21--April 1 &
     Write the thesis draft, prepare figures, and assemble the code and data package. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   April 2--13 &
     Send the draft to supervisors by April 2. Revise the report and prepare the presentation. \\
-  \addlinespace[2pt]
+  \addlinespace[1pt]
   April 14--16 &
     Check the report and supporting files. Submit the thesis by April 16. \\
   \bottomrule
 \end{tabularx}
-\par\smallskip
+\endgroup
 
-Based on the token use measured in the pilot, the LLM trials need about 1,200 calls and 35 million
-tokens per model. At current list prices, this comes to roughly US\$650--850 in API fees for all
-three models, including a 25\% margin for development cases and reruns.
+From the token use measured in the pilot, the LLM trials need about 1,200 calls and 35 million
+tokens per model: roughly US\$650--850 in API fees for all three models at current list prices,
+with a 25\% margin for development cases and reruns.
 
 \thesisreferences
 \end{document}
