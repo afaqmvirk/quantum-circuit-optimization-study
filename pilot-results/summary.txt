@@ -13,21 +13,7 @@ cases.json contains the circuits. manifest.json records the prompt, model
 settings, and software versions. The model folders contain individual attempts.
 audit.json records the verification replay and paired comparisons.
 
-reanalysis/ responds to supervisor feedback (December 2026). reanalyze_pilot.py
-rebuilds each case, checks every output on the full unitary, and compares GPT
-with stronger conventional pipelines on the level-3 inputs:
-
-  pipeline                                        total CX
-  Qiskit level 3                                       159
-  + tket FullPeepholeOptimise                          153
-  + PyZX full_reduce, extraction, tket                 239
-  GPT-5.6-Sol (round 1 and after revision)             118
-  Qiskit level 3 with CCX intact, lower, tket          127
-  ... + relative-phase Toffoli pairs                   103
-
-GPT's adder outputs remove whole Toffolis (T count 25->6, 37->24, 12->7),
-i.e. compute/uncompute pairs hidden by lowering CCX before optimizing. With
-relative-phase Toffolis the conventional pipeline beats GPT on two adders, ties
-one, and loses one by a single CX. reanalysis.json has per-circuit CX, total
-gate count and CX depth for every pipeline. Run with qiskit 2.6.3,
-pytket 2.18.5 and pyzx 0.10.9.
+toffoli-check/ reruns the conventional baseline with Toffolis kept until after
+optimization and adds PyZX. With that stronger baseline, the conventional total
+falls to 108 CX, below GPT's 118. GPT's adder rewrites match the Toffoli counts of
+the improved designs published by Cuccaro et al.

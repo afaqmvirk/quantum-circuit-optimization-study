@@ -1,8 +1,9 @@
 """Estimate circuit sizes, tokens, API cost and compute time for the planned study.
 
-Builds a stand-in for the 100-circuit main set with the planned family and size mix,
-lowers each circuit with Qiskit level 0 and level 3, and measures the gate-list JSON
-in the prompt format used by the pilot. Token and cost figures use the assumptions
+Builds a stand-in for the 100-circuit main set with the planned size mix (80 circuits with
+6-24 qubits, 20 with 32-40; 1-4 Trotter steps or layers), and measures the gate-list JSON in
+the pilot's prompt format at both starting points: the circuit as built (Toffolis kept whole)
+and an optimized circuit (Qiskit level 3, standing in for the best conventional output). Token and cost figures use the assumptions
 listed under ASSUMPTIONS; change them there.
 """
 import json, math, random, statistics as st, time
@@ -29,8 +30,8 @@ PRICES = {                      # USD per million tokens (input, output), standa
     "DeepSeek-V4-Pro-0813 (hosted)": (1.30, 2.60),
     "Qwen3-Coder-30B (local)": (0.0, 0.0),
 }
-STARTS = 3                       # level 0, level 3, best conventional
-EXTRA_RUNS, SUBSET = 4, 30       # repeated runs at the second-pass start only
+STARTS, RUNS = 2, 2              # before optimization, second pass; two runs each on the main set
+EXTRA_RUNS, SUBSET = 3, 30       # three more runs (five in all) on a 30-circuit subset, both starts
 # ----------------------------------------------------------------------------
 
 
@@ -68,16 +69,15 @@ def ra(n, ent, reps):
 
 
 def size_band(i, total):
-    # 60% 6-16, 25% 17-24, 15% 32-40
-    f = i / total
-    return (6, 16) if f < 0.60 else (17, 24) if f < 0.85 else (32, 40)
+    # 80% 6-24, 20% 32-40
+    return (6, 24) if i / total < 0.80 else (32, 40)
 
 
 MAX_GATES = 1500                 # main-set cap after level-0 lowering (full rewrite must fit in output)
 
 
 def l0_size(qc):
-    return len(transpile(qc, basis_gates=BASIS, optimization_level=0).data)
+    return len(transpile(qc, basis_gates=BASIS + ["ccx"], optimization_level=0).data)
 
 
 def make_family(fam, count):
@@ -92,14 +92,14 @@ def make_family(fam, count):
             build = lambda k, b=bits, kind=kind: (f"{kind}({b - k})", adder(kind, b - k))
         elif fam == "ham":
             kind = ["zz", "heis"][i % 2]
-            steps = random.randint(1, 8); t = random.choice([0.5, 1.0, 2.0])
+            steps = random.randint(1, 4); t = random.choice([0.5, 1.0, 2.0])
             build = lambda k, n=n, kind=kind, steps=steps, t=t: (
                 f"{kind} n={n} steps={max(1, steps - k)}", trotter(n, kind, max(1, steps - k), t))
         else:
             ent = ["linear", "circular", "full"][i % 3]
             if ent == "full" and n > 12:
                 ent = "linear"
-            reps = random.randint(1, 8)
+            reps = random.randint(1, 4)
             build = lambda k, n=n, ent=ent, reps=reps: (
                 f"RA n={n} {ent} reps={max(1, reps - k)}", ra(n, ent, max(1, reps - k)))
         k = 0
@@ -115,20 +115,20 @@ def gate_json(qc):
     gates = []
     for ins in qc.data:
         qs = [qc.find_bit(q).index for q in ins.qubits]
-        if ins.operation.name == "cx":
-            gates.append(["cx", *qs])
+        if ins.operation.name in ("cx", "ccx"):
+            gates.append([ins.operation.name, *qs])
         else:
             gates.append(["u", qs[0], *[round(float(p) / math.pi, 12) for p in ins.operation.params]])
     return json.dumps(gates, separators=(",", ":"))
 
 
-circuits = make_family("arith", 30) + make_family("ham", 30) + make_family("var", 25)
-# 15 unfamiliar circuits: same generators, mixed families (size proxy only)
-circuits += [c for f in ("arith", "ham", "var") for c in make_family(f, 5)]
+# 100 circuits split evenly across the three families; the 20 unseen circuits are built
+# from the same generators, so the stand-in covers their sizes too
+circuits = make_family("arith", 34) + make_family("ham", 33) + make_family("var", 33)
 
 rows = []
 for name, qc in circuits:
-    l0 = transpile(qc, basis_gates=BASIS, optimization_level=0)
+    l0 = transpile(qc, basis_gates=BASIS + ["ccx"], optimization_level=0)   # as built, Toffolis whole
     t = time.time()
     l3 = transpile(qc, basis_gates=BASIS, optimization_level=3, seed_transpiler=17)
     rows.append(dict(name=name, n=qc.num_qubits,
@@ -155,13 +155,14 @@ def trial_tokens(chars):
 
 per_model_in = per_model_out = 0
 for r in rows:
-    for chars in (r["l0_chars"], r["l3_chars"], r["l3_chars"]):
-        i, o = trial_tokens(chars); per_model_in += i; per_model_out += o
+    for chars in (r["l0_chars"], r["l3_chars"]):
+        i, o = trial_tokens(chars); per_model_in += RUNS * i; per_model_out += RUNS * o
 # repeated runs on a 30-circuit subset at the second-pass start
 subset = random.sample(rows, SUBSET)
 for r in subset:
-    i, o = trial_tokens(r["l3_chars"]); per_model_in += EXTRA_RUNS * i; per_model_out += EXTRA_RUNS * o
-trials = len(rows) * STARTS + SUBSET * EXTRA_RUNS
+    for chars in (r["l0_chars"], r["l3_chars"]):
+        i, o = trial_tokens(chars); per_model_in += EXTRA_RUNS * i; per_model_out += EXTRA_RUNS * o
+trials = len(rows) * STARTS * RUNS + SUBSET * STARTS * EXTRA_RUNS
 print(f"\ntrials per model {trials}; per model {per_model_in/1e6:.1f}M input, {per_model_out/1e6:.1f}M output tokens")
 print(f"mean per trial {per_model_in/trials:,.0f} in / {per_model_out/trials:,.0f} out")
 total = 0
@@ -182,6 +183,7 @@ hi = sum(per_model_in / 1e6 * pi + (per_model_out + trials * (REASONING_R1 + REA
 print(f"if reasoning doubles: ${hi:,.0f}")
 
 # QUESO CPU time
-queso = 100 * 2 * (10 + 180 + 1800)        # three budgets, level-0 and level-3 starts
-print(f"QUESO searches: {queso/3600:.0f} CPU-hours (+ complementarity, at most 180 s per improved output)")
+queso = len(rows) * (10 + 180 + 1800)                       # three budgets from the best pipeline output
+comp = (len(PRICES) * trials + len(rows)) * 180              # 180 s from every model output, and from each best output
+print(f"QUESO searches: {queso/3600:.0f} CPU-hours; complementarity at most {comp/3600:.0f} CPU-hours")
 json.dump(rows, open(__import__("pathlib").Path(__file__).with_name("budget_rows.json"), "w"), indent=1)

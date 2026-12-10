@@ -1,0 +1,36 @@
+Where the pilot's GPT savings came from
+
+In the pilot, every Toffoli was lowered to one-qubit and CX gates before Qiskit or tket
+ran. check.py rebuilds the four adders with their Toffolis intact and reruns the
+conventional tools. Every output below was verified against the full unitary.
+
+CX counts on the four adders
+
+Circuit                Pilot   Optimize      + relative-phase   PyZX    GPT from    GPT from
+                       tket    before        Toffoli pairs      + tket  level 3     level 0
+                               lowering
+Cuccaro 1-bit full      16      16             11                22      11          10
+Cuccaro 2-bit mod 4     30      17             12                23      11          12
+Cuccaro 3-bit mod 8     45      32             27                36      34          28
+VBE 2-bit half          21      21             17                38      21          21
+Total                  112      86             67               119      77          71
+
+"Optimize before lowering" keeps CCX as a basis gate in Qiskit level 3, then lowers and
+runs tket. This removes the redundant top MAJ/UMA pair in the fixed-width Cuccaro adders.
+"+ relative-phase Toffoli pairs" also lowers each remaining compute/uncompute Toffoli pair
+with 3-CX relative-phase Toffolis, whose phases cancel within the pair. Both are standard
+techniques. Neither is in Qiskit's or tket's default pipeline.
+
+Totals over all 12 pilot circuits. The other eight circuits add 41 CX to the pilot tket,
+Toffoli-aware and both GPT totals: pilot tket 153; Toffoli-aware conventional (best of the
+pipelines above) 108; GPT from level 3 118; GPT from level 0 112.
+
+What GPT did. Qiskit's Cuccaro construction uses 2n Toffolis. From level 0, GPT's
+rewrites contained 7, 7 and 21 T gates, the T-count of one, one and three Toffolis. This
+matches the improved designs in Cuccaro et al. (2004, Sec. 3-4 and Table 1): 2n-1
+Toffolis with a carry-out and 2n-3 for addition modulo 2^n. The revision round never changed a
+CX count: all 24 GPT trials returned the same count twice.
+
+PyZX (full_reduce, extraction and basic_optimization, then tket) lowered the two
+fixed-width adders but raised the CX count on every other pilot circuit, for example
+10 -> 38 on the five-qubit RealAmplitudes circuit. See results.json.
